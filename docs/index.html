@@ -104,6 +104,9 @@ dialog#dlgBook[open] { display: flex; flex-direction: column; }
   dialog#dlgBook { padding: 12px 14px; }
   .hits th:nth-child(n+4), .hits td:nth-child(n+4) { display: none; }
   .hits td { padding: 4px 6px; line-height: 1.45; }
+  /* 長い書名は2行までにして、末尾を「…」で切る。行の高さが書名の長さで伸びず、どの本が上に来ても表が6行以上見える（#94）。選んだ行だけは、書名を全部出す */
+  .hits td .tt { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+  .hits tr.sel td .tt { display: inline; }
   #formBook .fields .wide + .wide { grid-column: auto; }
   #formBook label { margin-top: 4px; }
 }
@@ -1175,7 +1178,7 @@ if (typeof document !== "undefined") (function () {
     const box = $("pickHits"), act = box.contains(document.activeElement) ? document.activeElement : null, top = box.scrollTop, left = box.scrollLeft;
     const tag = act && act.tagName, want = act && (act.dataset.no != null ? { no: act.dataset.no } : act.dataset.col != null ? { col: act.dataset.col } : null);
     box.innerHTML = hits.length ? "<table><thead><tr>" + COLS.map(c => '<th><button type="button" data-col="' + c[0] + '" title="' + esc(c[3] || c[1]) + '" class="' + (s.col === c[0] ? "on" : "") + '">' + c[1] + (s.col === c[0] ? (s.dir === 1 ? " ▼" : " ▲") : "") + "</button></th>").join("") + "</tr></thead><tbody>" +
-      hits.map(b => '<tr tabindex="0" data-no="' + esc(b.no) + '" class="' + (picked === b.no ? "sel" : "") + '"><td>' + esc(b.no) + "</td><td>" + h(b.title) + (store.books.some(o => o.meta.isbn === b.isbn) ? '<span class="added">追加済み</span>' : "") + "</td><td>" + cell(b.status) + "</td><td>" +
+      hits.map(b => '<tr tabindex="0" data-no="' + esc(b.no) + '" class="' + (picked === b.no ? "sel" : "") + '"><td>' + esc(b.no) + "</td><td><span class=\"tt\">" + h(b.title) + "</span>" + (store.books.some(o => o.meta.isbn === b.isbn) ? '<span class="added">追加済み</span>' : "") + "</td><td>" + cell(b.status) + "</td><td>" +
         [b.importance, b.difficulty, b.fame, b.principle, b.priority, b.extscore, b.booklog, b.bookmeter, b.amazon].map(cell).join("</td><td>") + "</td></tr>").join("") + "</tbody></table>"
       : '<div class="help" style="padding:8px 10px;margin:0">' + (BOOKLIST.length ? "見つからない。ブックリストにない本は、Claude Code に「ISBN ○○ をブックリストに追加して」と頼む。" : listLoading ? "ブックリストを読み込み中。下の欄に直接書くこともできる。" : "ブックリストを読めなかった（通信を確かめて、開き直す）。下の欄に直接書くこともできる。") + "</div>";
     if (want) { refocus(box, tag, want, 0); box.scrollTop = top; box.scrollLeft = left; }
