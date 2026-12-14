@@ -1,0 +1,8 @@
+#!/bin/sh
+# 手元の clone にだけ置く pre-push（.git/hooks-local/pre-push）があれば、それを呼ぶ。なければ何もしない。
+# 中身（どこへの push を止めるか）は公開しないので、ここには呼ぶだけを置く。
+# 引数（リモート名と URL）も標準入力（push する ref の一覧）も、そのまま渡す。
+# worktree でも同じ置き場を見るように、--git-common-dir で .git を探す。
+local_hook="$(git rev-parse --path-format=absolute --git-common-dir)/hooks-local/pre-push"
+[ -x "$local_hook" ] || exit 0
+exec "$local_hook" "$@"

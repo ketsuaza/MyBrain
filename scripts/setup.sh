@@ -1,5 +1,6 @@
 #!/bin/sh
-# テストの道具を入れ、pre-commit のフックをつなぐ。
+# テストの道具を入れ、pre-commit と pre-push のフックをつなぐ。
+# pre-push は、手元の .git/hooks-local/pre-push があればそれを呼ぶ（.githooks/pre-push）。
 # iCloud に node_modules を同期させないため、npm は iCloud の外の一時ディレクトリで動かし、
 # できたものを node_modules.nosync（.nosync で終わる名前は iCloud が同期しない）に移して、node_modules をそこへのリンクにする。
 set -e
