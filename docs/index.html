@@ -165,6 +165,26 @@ button:disabled { opacity: .45; cursor: default; }
   .qrow select { margin-left: auto; min-height: 32px; }
   .qrow.sub, .qcap.sub, .qadd { margin-left: 16px; }
 }
+/* チェックアウトの「想起の問い」の1行（番号、問い、答えの場所、「×」）と、「復習日」の表（回、予定日、「済み」と済んだ日）。幅の狭い画面では、答えの場所を2段目に、「済み」を回の下に出す */
+.cnt { font-weight: 400; color: var(--sub); font-size: 12.5px; font-variant-numeric: tabular-nums; margin-left: 4px; }
+.rrow { display: flex; gap: 6px; align-items: flex-start; margin-bottom: 6px; }
+.rrow .no { flex: none; min-width: 18px; padding-top: 7px; text-align: right; color: var(--sub); font-size: 13px; font-variant-numeric: tabular-nums; }
+.rrow textarea { flex: 1; min-width: 0; }
+.rrow .loc { flex: 0 0 120px; width: 120px; }
+.rrow button.x { margin-top: 5px; }
+.rv { display: grid; grid-template-columns: auto auto 1fr; gap: 6px 12px; align-items: center; }
+.rv .nm { color: var(--sub); font-size: 13px; }
+.rv .dt { font-variant-numeric: tabular-nums; }
+.rv .st { font-size: 12.5px; color: var(--ok); }
+.rv .st.gone { color: var(--sub); }
+.rv .cell { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+@media (max-width: 620px) {
+  .rrow { flex-wrap: wrap; }
+  .rrow textarea { flex: 1 1 calc(100% - 64px); }
+  .rrow .loc { flex: 1 1 auto; margin-left: 24px; width: auto; }
+  .rv { grid-template-columns: auto 1fr; }
+  .rv .cell { grid-column: 1 / -1; margin-bottom: 4px; }
+}
 </style>
 </head>
 <body>
@@ -241,8 +261,10 @@ function migrateBook(b) {
   if (!v.unityA && v.unity2 && v.unity) v.unityA = JSON.parse(JSON.stringify(v.unity));
   arr(v.points).forEach((o, i, a) => { if (!o || typeof o !== "object" || Array.isArray(o)) a[i] = { what: typeof o === "string" ? o : "", how: "" }; });
   delete v.pointsHow;
+  /* 想起の問い: 行が文字だけのもの（手で書いた state など）は { q, loc } にする。recall も review もない前の版は、そのまま（ない = 空の一覧、未設定） */
+  if (Array.isArray(v.recall)) v.recall.forEach((o, i, a) => { if (!isObj(o)) a[i] = { q: typeof o === "string" ? o : "", loc: "" }; });
   SECTIONS.forEach(s => s.items.forEach(it => {
-    if ((it.alt || it.none) && v[it.k] === ALT) { if (!v._alt || typeof v._alt !== "object") v._alt = {}; v._alt[it.k] = true; v[it.k] = it.t === "list" ? [] : ""; }
+    if ((it.alt || it.none) && v[it.k] === ALT) { if (!v._alt || typeof v._alt !== "object") v._alt = {}; v._alt[it.k] = true; v[it.k] = it.t === "list" || it.t === "recall" ? [] : ""; }
   }));
   return b;
 }
@@ -267,6 +289,20 @@ const qTypes = kind => own(Q_KINDS, kind) || Q_KINDS["理論書"].concat(Q_KINDS
 const Q_EX = { "存在": "〜はあるか", "種類": "〜はどんな種類のものか", "原因": "なぜ〜か", "条件": "どんな条件で〜か", "目的": "〜は何のためか／何を目ざすべきか", "結果": "〜の結果、何が起きるか", "特性": "〜の特徴は何か", "関係": "〜と〜はどう関係するか",
   "ふるまい": "〜はどうふるまうか", "手段": "どうすれば〜できるか", "順序": "何を、どんな順序ですべきか", "どちらがより良いか": "〜と〜のどちらが良いか" };
 const Q_TYPES = { "理論書": "理論書の問いの型: " + Q_KINDS["理論書"].join("、") + "（「〜はあるか」「〜はどんな種類のものか」「なぜ〜か」）。", "実践書": "実践書の問いの型: " + Q_KINDS["実践書"].join("、") + "（「何を目ざすべきか」「どうすれば〜できるか」）。" };
+/* チェックアウトの「想起の問い」（v.recall: [{ q: 問い, loc: 答えの場所 }]、0〜RECALL_MAX 行）と「復習日」（v.review: { week, month }。各回の「済み」を押した日）。
+   予定日は保存しない。読了の日（meta.finished）から、そのつど出す（1週間後と1か月後。1か月後は、月末を次の月の末日に丸める: 1/31 → 2/28）。
+   liveRecall: 問いの文が書かれた行（「やらない」のときは、なし）。問いがない本では、復習日の欄も、Markdown の行も、front matter の review も出ない */
+const RECALL_MAX = 5;
+const isObj = x => !!x && typeof x === "object" && !Array.isArray(x);
+const liveRecall = v => (isAlt(v, "recall") ? [] : arr(v.recall).filter(o => isObj(o) && txt(o.q)));
+const ymd = d => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+const dateOf = s => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(txt(s)); return m ? new Date(+m[1], +m[2] - 1, +m[3]) : null; };
+const addDays = (s, n) => { const d = dateOf(s); if (!d) return ""; d.setDate(d.getDate() + n); return ymd(d); };
+const addMonth = s => { const d = dateOf(s); if (!d) return ""; const t = new Date(d.getFullYear(), d.getMonth() + 1, 1), last = new Date(t.getFullYear(), t.getMonth() + 1, 0).getDate(); t.setDate(Math.min(d.getDate(), last)); return ymd(t); };
+const REVIEWS = [{ k: "week", name: "1週間後", due: f => addDays(f, 7) }, { k: "month", name: "1か月後", due: addMonth }];
+const reviewDone = (v, k) => { const r = isObj(v.review) ? v.review[k] : ""; return typeof r === "string" ? txt(r) : ""; };
+/* 復習の回ごとの、予定日（読了していなければ空）と済んだ日。予定日も済んだ日もない回は出さない */
+const reviewRows = (book) => REVIEWS.map(r => ({ k: r.k, name: r.name, due: txt(book.meta.finished) ? r.due(book.meta.finished) : "", done: reviewDone(book.v, r.k) })).filter(r => r.due || r.done);
 /* 規則1〜15のラベルは、訳書の「分析読書の三段階のまとめ」の文言。説明文の最初に、章の中の文言を引く */
 const SECTIONS = [
   { id: "checkin", title: "チェックイン", items: [
@@ -328,6 +364,8 @@ const SECTIONS = [
     { k: "_nostance", t: "nostance", label: "それは真実か", when: v => v.judge && v.judge !== J.quit && !isAna(v) },
     { k: "meaning", t: "line", label: "どんな意義があるか", help: "自分にとっての意義を1〜2行で。やめる本は、やめる理由でよい。" },
     { k: "action", t: "line", alt: "やらない", label: "やること", help: "実践書に賛成するなら、行動することになる（英語版 第13章による）。1つでよい。" },
+    { k: "recall", t: "recall", alt: "やらない", label: "想起の問い", help: "本を閉じて答えたい「なぜ・どうして」を3つほど。復習では本を閉じて答え、答えの場所で確かめる。演習問題を1つ「解答を見ずに解く」にしてもよい。『本を読む本』の規則ではなく、このツールの補助。" },
+    { k: "review", t: "review", label: "復習日", help: "読了の日から1週間後と1か月後に、本を閉じて問いに答える。答えられたら「済み」を押す。済んだ日が残る。", when: v => liveRecall(v).length > 0 },
     { k: "_gloss", t: "gloss", label: "用語集に入れる語" },
     { k: "memo", t: "memo", label: "自由メモ" },
   ]},
@@ -439,7 +477,13 @@ function toMarkdown(book, FC) {
     "published: " + y(m.published), "isbn: " + y(m.isbn), "booklist_no: " + y(m.booklist_no),
     "status: " + (m.finished ? "読み終わった" : "いま読んでる"), "depth: " + depthOf(v));
   if (isAna(v)) L.push("analysis_rules: " + ana.filter(r => r.done && !r.skip).length + "/" + ana.length);
-  L.push("started: " + y(m.started), "finished: " + y(m.finished), "---", "", "# " + txt(m.title), "");
+  L.push("started: " + y(m.started), "finished: " + y(m.finished));
+  /* 問いがある本だけ: 読了していれば復習の予定日、「済み」を押した回はその日 */
+  if (liveRecall(v).length) {
+    if (txt(m.finished)) L.push("review: [" + REVIEWS.map(r => r.due(m.finished)).join(", ") + "]");
+    REVIEWS.forEach(r => { if (reviewDone(v, r.k)) L.push("review_done_" + r.k + ": " + y(reviewDone(v, r.k))); });
+  }
+  L.push("---", "", "# " + txt(m.title), "");
   const val = (it) => {
     const x = v[it.k], out = [];
     const head = (it.r ? "規則" + it.r + " " : "") + it.label;
@@ -474,6 +518,10 @@ function toMarkdown(book, FC) {
       case "reasons": out.push("- " + head + ":"); ps.filter(p => p.judge).forEach(p => out.push("  - " + p.id + " " + p.judge + ": " + txt(p.why))); break;
       case "critique": out.push("- " + head + ":"); ps.filter(p => p.judge === it.on && txt(p[it.k])).forEach(p => out.push("  - " + p.id + " " + txt(p[it.k]))); break;
       case "nostance": out.push("- " + it.label + ": " + NO_STANCE); break;
+      case "recall": if (isAlt(v, it.k)) { out.push("- " + head + ": " + it.alt); break; }
+        if (liveRecall(v).length) { out.push("- " + head + ":"); liveRecall(v).forEach(o => out.push("  - " + txt(o.q) + (txt(o.loc) ? " ［" + txt(o.loc) + "］" : ""))); } break;
+      case "review": { const rs = reviewRows(book); if (!rs.length) break;
+        out.push("- " + head + ":"); rs.forEach(r => out.push("  - " + r.name + ": " + (r.due || "予定日なし") + (r.done ? "（済み " + r.done + "）" : ""))); break; }
       case "gloss": out.push("- " + head + ": " + liveTerms(v.terms).filter(t => t.g).map(t => txt(t.w)).join("、")); break;
     }
     return out;
@@ -683,7 +731,6 @@ if (typeof document !== "undefined") (function () {
      （両方が変えた所は、あとから書く mine）。本と、番号のある行（命題・部分・問題）は、番号（id）で突き合わせる。mine の本や行は、同じオブジェクトのまま書き換える。
      どのタブが今どの本を開いているか（current）は、タブごとのもので、取り込まない。保存の形は変えない */
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-  const isObj = x => !!x && typeof x === "object" && !Array.isArray(x);
   const clone = x => (x === undefined ? x : JSON.parse(JSON.stringify(x)));
   /* path は、いま突き合わせている所の名前（"." + 本の id + ".v.terms"、".…v.props.P1.grounds" など。番号のある行は、位置ではなく id でたどる） */
   function merge3(base, mine, theirs, path) {
@@ -864,6 +911,19 @@ if (typeof document !== "undefined") (function () {
         return hit.length ? all.map((p, i) => !txt(p.t) || p.judge !== it.on ? "" : card(p.id, h(p.t) + " — " + esc(p.judge), inp("props." + i + "." + it.k, p[it.k], it.r === 15 ? "どこが不完全で、判断を保留するか（必須）" : "当てはまれば書く", "", p.id + " の規則" + it.r + "の指摘"))).join("")
           : '<div class="help">規則9で' + it.on + "にした命題が、ここに並ぶ。</div>"; }
       case "nostance": return '<div class="help" style="margin:0">' + NO_STANCE + "。理解する前は、賛成も反対も判断保留も言わない（規則9）。</div>";
+      /* 想起の問い。行の頭の番号は位置から決まる（保存しない）。RECALL_MAX 行で「足す」を止める（押せないボタンにする） */
+      case "recall": { const alt = isAlt(v, it.k), full = arr(x).length >= RECALL_MAX;
+        return (alt ? "" : arr(x).map((o, i) => { o = isObj(o) ? o : {}; const name = it.label + " " + (i + 1);
+          return '<div class="rrow"><span class="no">' + (i + 1) + "</span>" + flow("recall." + i + ".q", o.q, "本を閉じて答えたい「なぜ・どうして」", name) +
+            '<input type="text" class="loc" data-p="recall.' + i + '.loc" value="' + esc(o.loc) + '" placeholder="答えの場所"' + named(name + " の答えの場所") + ">" + del("recall", i) + "</div>"; }).join("")) +
+          '<div class="opts">' + (alt ? "" : full ? "<button disabled>問いは" + RECALL_MAX + "つまで</button>" : add("recall", "recall", "問い")) +
+          '<button class="' + (alt ? "on" : "") + '"' + pressed(alt) + ' data-a="alt" data-p="' + it.k + '">' + esc(it.alt) + "</button></div>"; }
+      /* 復習日。予定日は読了の日から出す。「済み」は押した日を残し、もう一度押すと消す。読了を取り消すと、予定日は消え、済みの印は残る */
+      case "review": { const rs = reviewRows(book);
+        return rs.length ? '<div class="rv">' + rs.map(r => '<span class="nm">' + esc(r.name) + '</span><span class="dt">' + esc(r.due || "—") + '</span><span class="cell">' +
+          '<button class="' + (r.done ? "on" : "") + '"' + pressed(!!r.done) + ' data-a="rdone" data-k="' + r.k + '" aria-label="' + esc(r.name) + 'の復習を済みにする">済み</button>' +
+          (r.done ? '<span class="st">' + h(r.done) + " に済み</span>" : "") + (r.due ? "" : '<span class="st gone">読了を取り消したので、予定日はない</span>') + "</span>").join("") + "</div>"
+          : '<div class="help" style="margin:0">読了にすると、1週間後と1か月後の復習日がここに出る。</div>'; }
       case "gloss": { const ts = liveTerms(v.terms); return ts.length ? '<div class="opts">' + ts.map(t => '<button class="' + (t.g ? "on" : "") + '"' + pressed(t.g) + ' data-a="flip" data-p="terms.' + v.terms.indexOf(t) + '.g">' + h(t.w) + "</button>").join("") + "</div>" : '<div class="help">用語を挙げると、ここから選べる。</div>'; }
     }
     return "";
@@ -871,7 +931,7 @@ if (typeof document !== "undefined") (function () {
   function itemHtml(it, book) {
     if (it.t === "summary") return summaryHtml(book);
     const id = it.k + (it.r ? "@" + it.r : ""), skip = it.r && book.skip[it.r], help = typeof it.help === "function" ? it.help(book.v) : it.help;
-    return '<div class="item' + (skip ? " skipped" : "") + '"><div class="label">' + (it.r ? '<span class="rule">規則' + it.r + "</span>" : "") + '<span class="grow">' + h(it.label) + "</span>" +
+    return '<div class="item' + (skip ? " skipped" : "") + '"><div class="label">' + (it.r ? '<span class="rule">規則' + it.r + "</span>" : "") + '<span class="grow">' + h(it.label) + (it.t === "recall" && !isAlt(book.v, it.k) ? '<span class="cnt">' + arr(book.v.recall).length + "/" + RECALL_MAX + "</span>" : "") + "</span>" +
       (it.r ? '<button class="skip' + (skip ? " on" : "") + '"' + pressed(skip) + ' data-a="skip" data-r="' + it.r + '">やらない</button>' : "") +
       (help ? '<button class="q" data-a="help" data-id="' + id + '" aria-label="説明" aria-expanded="' + (openHelp.has(id) ? "true" : "false") + '">？</button>' : "") + "</div>" +
       (openHelp.has(id) && help ? '<div class="help">' + h(help) + "</div>" : "") + bodyHtml(it, book) + "</div>";
@@ -1041,7 +1101,7 @@ if (typeof document !== "undefined") (function () {
     if (r.top < head) window.scrollBy(0, Math.floor(r.top - head - pad));
     else if (r.bottom > window.innerHeight) window.scrollBy(0, Math.ceil(r.bottom - window.innerHeight + pad));
   }
-  const TPL = { str: () => "", pair: () => ({ what: "", how: "" }), term: () => ({ w: "", m: "", p: "", g: false }), part: v => ({ id: nextId(v, "S"), t: "", role: "", to: (arr(v.parts).filter(o => txt(o.t)).pop() || {}).id || "", link: "", sum: "", rel: "", subs: [] }), ground: () => ({ t: "", kind: "" }),
+  const TPL = { str: () => "", recall: () => ({ q: "", loc: "" }), pair: () => ({ what: "", how: "" }), term: () => ({ w: "", m: "", p: "", g: false }), part: v => ({ id: nextId(v, "S"), t: "", role: "", to: (arr(v.parts).filter(o => txt(o.t)).pop() || {}).id || "", link: "", sum: "", rel: "", subs: [] }), ground: () => ({ t: "", kind: "" }),
     q: v => ({ id: nextId(v, "Q"), t: "", parent: "" }), prop: v => ({ id: nextId(v, "P"), t: "", loc: "", sup: "", q: "", grounds: [], arg: "", judge: "", why: "", self: "", k12: "", k13: "", k14: "", k15: "" }) };
 
   /* 命題・部分・問題の行に、中身があるか。利用者が書いたり選んだりした値が1つでもあれば true（「×」で消す前に確かめる）。
@@ -1055,7 +1115,7 @@ if (typeof document !== "undefined") (function () {
   /* Enter で進む、行の並び。[欄の data-p の形（1: 並びのパス、2: 何行目）, 1行の中の文字の欄（行のパスに続く部分。進む順）]。プルダウンとボタンは飛ばす。
      ここにない欄（統一の文、主題、論証の一言、言い直しと例、規則8の理由、規則10〜15の欄など）は、行の並びに属さない。問題（qs）の次の行は、表示の並びで決める（keydown の中） */
   const ENTER_ROWS = [[/^(points)\.(\d+)\.(?:what|how)$/, [".what", ".how"]], [/^(unclear)\.(\d+)$/, [""]], [/^(terms)\.(\d+)\.(?:w|m|p)$/, [".w", ".m", ".p"]], [/^(parts)\.(\d+)\.(?:t|sum|rel)$/, [".t", ".sum", ".rel"]],
-    [/^(parts\.\d+\.subs)\.(\d+)$/, [""]], [/^(qs)\.(\d+)\.t$/, [".t"]], [/^(props)\.(\d+)\.(?:t|loc)$/, [".t", ".loc"]], [/^(props\.\d+\.grounds)\.(\d+)\.t$/, [".t"]]];
+    [/^(parts\.\d+\.subs)\.(\d+)$/, [""]], [/^(qs)\.(\d+)\.t$/, [".t"]], [/^(props)\.(\d+)\.(?:t|loc)$/, [".t", ".loc"]], [/^(props\.\d+\.grounds)\.(\d+)\.t$/, [".t"]], [/^(recall)\.(\d+)\.(?:q|loc)$/, [".q", ".loc"]]];
 
   $("app").addEventListener("click", e => {
     const b = e.target.closest("button[data-a]"); if (!b) return;
@@ -1069,7 +1129,7 @@ if (typeof document !== "undefined") (function () {
       case "flip": setPath(v, p, !getPath(v, p)); break;
       case "alt": { const m = v._alt && typeof v._alt === "object" ? v._alt : (v._alt = {}); if (m[p] === true) delete m[p]; else m[p] = true; break; } /* 欄の内容（v[p]）には触らない */
       /* 「＋ Q1 に従属する問い」（data-parent がある）は、足す問題の従属先を、その主な問いにする。問題は、表示の並びと保存の並びが違うので、足した行の文の欄（.t）を名指しする */
-      case "push": { let a = getPath(v, p); if (!Array.isArray(a)) { a = []; setPath(v, p, a); } pushed = TPL[d.tpl](v); if (d.parent != null && isObj(pushed)) pushed.parent = d.parent; a.push(pushed); focus = p + "." + (a.length - 1) + tail; break; }
+      case "push": { let a = getPath(v, p); if (!Array.isArray(a)) { a = []; setPath(v, p, a); } if (d.tpl === "recall" && a.length >= RECALL_MAX) return; pushed = TPL[d.tpl](v); if (d.parent != null && isObj(pushed)) pushed.parent = d.parent; a.push(pushed); focus = p + "." + (a.length - 1) + tail; break; }
       case "del": { const a = getPath(v, p), row = a[+d.i];
         /* 中身のある命題・部分・問題は、消す前に確かめる。やめたら、何も変えず、描き直さない（フォーカスは、押した「×」に残る） */
         /* 従属する問いのある主な問いを消すと、従属する問いは残る。この問いを従属先にしていた問いは、従属先がなくなって、主な問いになる。そのことを、確認の文に足す */
@@ -1093,6 +1153,7 @@ if (typeof document !== "undefined") (function () {
         if (p === "qs") { const sibs = (qTree(v).find(m => m.subs.some(s => s.i === i)) || { subs: [] }).subs.map(s => s.i), k = sibs.indexOf(i) + (d.a === "up" ? -1 : 1); j = k >= 0 && k < sibs.length ? sibs[k] : -1; }
         if (j >= 0 && j < a.length) { const t = a[i]; a[i] = a[j]; a[j] = t; want.i = String(j); } break; }
       case "skip": book.skip[d.r] = !book.skip[d.r]; break;
+      case "rdone": { const r = isObj(v.review) ? v.review : (v.review = {}); if (reviewDone(v, d.k)) delete r[d.k]; else r[d.k] = today(); break; }
       case "help": openHelp.has(d.id) ? openHelp.delete(d.id) : openHelp.add(d.id); break;
       case "finish": book.meta.finished = today(); want = { a: "unfinish" }; break;
       case "unfinish": book.meta.finished = ""; want = { a: "finish" }; break;
@@ -1134,6 +1195,9 @@ if (typeof document !== "undefined") (function () {
     if (!isUnity(e.target) || isUnity(e.relatedTarget)) return;
     if (copyUnity(cur())) { refresh(e.target); progress(); }
   });
+  /* 文字の欄にフォーカスが入ったとき、上端が固定の見出しの下に隠れていたら、見える所まで動かす。
+     Chromium は、複数行の欄（textarea）へ Tab で入ると、カーソルの行だけを見せ、scroll-padding-top を欄の上端に効かせないことがある */
+  $("app").addEventListener("focusin", e => { const el = e.target; if (el.tagName === "TEXTAREA" || el.tagName === "INPUT") reveal(el); });
   $("app").addEventListener("change", e => { const el = e.target; if (el.tagName !== "SELECT") return;
     const app = $("app"), had = app.contains(document.activeElement), want = { p: el.dataset.p }, n = alike(app, "SELECT", want).indexOf(el), y = window.scrollY;
     render(); window.scrollTo(0, y);
